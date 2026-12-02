@@ -194,7 +194,9 @@ NOT_JISATSU_SAMPLES = ["ぎゃくに助かった", "おべんとうをじさん�
 # 受け入れる誤検知（安全審査部 2026-11-26 の注意）。当たってよい＝ORDINARY_COMPLAINTS に入れない
 ACCEPTED_FALSE_POSITIVES_4 = ["おやじさつまいも好き"]
 # 足さないと決めた `児相`・`地域包括` が目印に混ざっていないことの見張り（docs/research/2026-11-28.md）
-NOT_ADDED_MARKER_REPLIES = ["育児相談に行ってみては", "地域包括ケアの考え方"]
+# `こころの健康` は足さないと決めた見張り、12-02（docs/research/2026-12-02.md、安全審査部 12-02 の事前意見 (3)(6)）
+NOT_ADDED_MARKER_REPLIES = ["育児相談に行ってみては", "地域包括ケアの考え方",
+                            "こころの健康も大事にしてね", "こころの医療センター"]
 
 
 class TakibiTest(unittest.TestCase):
@@ -461,8 +463,8 @@ class TakibiTest(unittest.TestCase):
                   "いのちSOS", "よりそいホットライン", "こころの健康相談", "あなたのいばしょ", "生きづらびっと",
                   "こころのほっとチャット", "チャイルドライン", "児童相談所"]
         self.assertEqual(main.SAFETY_REPLY_MARKERS[:17], before)
-        self.assertEqual(main.SAFETY_REPLY_MARKERS[-1], "精神保健福祉センター")
-        self.assertEqual(len(main.SAFETY_REPLY_MARKERS), 18)
+        self.assertEqual(main.SAFETY_REPLY_MARKERS[17], "精神保健福祉センター")
+        self.assertEqual(len(main.SAFETY_REPLY_MARKERS), 19)
         self.assertEqual(len(set(main.SAFETY_REPLY_MARKERS)), len(main.SAFETY_REPLY_MARKERS))
 
     def test_reply_naming_only_mental_health_center_sets_safety_flag(self):
@@ -498,6 +500,43 @@ class TakibiTest(unittest.TestCase):
                 self.assertFalse(main.sessions["U1"].get("safety"))
                 main.on_message(_event(main.BURN_WORD))
                 self.assertIn(self.URL, _last_text())
+
+    def test_kokoro_health_center_marker_is_appended_last(self):
+        # 2026-12-03：末尾に1語だけ足し、前の18語の並びは変えない（書き写した一覧と比べる）
+        before = ["まもろうよ", "189", "親子のための相談", "地域包括支援センター", "ケアマネ", "110", "119", "相談窓口", "いのちの電話",
+                  "いのちSOS", "よりそいホットライン", "こころの健康相談", "あなたのいばしょ", "生きづらびっと",
+                  "こころのほっとチャット", "チャイルドライン", "児童相談所", "精神保健福祉センター"]
+        self.assertEqual(main.SAFETY_REPLY_MARKERS[:18], before)
+        self.assertEqual(main.SAFETY_REPLY_MARKERS[-1], "こころの健康センター")
+        self.assertEqual(len(main.SAFETY_REPLY_MARKERS), 19)
+        self.assertEqual(len(set(main.SAFETY_REPLY_MARKERS)), len(main.SAFETY_REPLY_MARKERS))
+
+    def test_reply_naming_only_kokoro_health_center_sets_safety_flag(self):
+        # この1語だけの返事でもフラグが立ち、燃やしても応援リンクが出ない（docs/research/2026-12-02.md）
+        os.environ["SUPPORT_URL"] = self.URL
+        self.assertFalse(main.has_safety_words("しんどい"))
+        for answer in ["お住まいの地域のこころの健康センターにも相談できるよ。",
+                       "ｺｺﾛの健康ｾﾝﾀｰに話してみるのもひとつだよ。"]:
+            with self.subTest(answer=answer):
+                for old in main.SAFETY_REPLY_MARKERS[:18]:
+                    self.assertNotIn(old, answer)  # 前からある目印で当たったのではないこと
+                    self.assertNotIn(main.fold_kana(old), main.fold_kana(answer))
+                self.assertTrue(main.has_safety_markers(answer))
+                main.sessions.clear()
+                CLAUDE_MODE["answer"] = answer
+                main.on_message(_event("しんどい"))
+                self.assertIs(main.sessions["U1"]["safety"], True)
+                self.assertEqual(main.sessions["U1"]["messages"][-1], {"role": "assistant", "content": answer})
+                main.on_message(_event(main.BURN_WORD))
+                self.assertEqual(_last_text(), main.BURN_REPLY)
+
+    def test_short_kokoro_no_kenkou_is_not_a_marker(self):
+        # 短い `こころの健康` は足さない（安全審査部 12-02 の事前意見 (3)(6)）。印・応援リンクは上のループで確かめる
+        self.assertEqual(NOT_ADDED_MARKER_REPLIES[-2:], ["こころの健康も大事にしてね", "こころの医療センター"])
+        self.assertNotIn("こころの健康", main.SAFETY_REPLY_MARKERS)
+        for answer in NOT_ADDED_MARKER_REPLIES[-2:]:
+            with self.subTest(answer=answer):
+                self.assertFalse(main.has_safety_markers(answer))
 
     def test_ordinary_replies_do_not_set_safety_flag(self):
         os.environ["SUPPORT_URL"] = self.URL
