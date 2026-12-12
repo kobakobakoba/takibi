@@ -767,6 +767,21 @@ class TakibiTest(unittest.TestCase):
         self.assertNotIn("アドバイス", main.WELCOME)  # あいさつは5行のまま（10-31）
         self.assertTrue(main.HELP_TEXT.endswith("\n\n" + main.APOLOGY_SAFETY_LINE))
 
+    def test_help_text_says_no_medical_judgement(self):
+        # SAFETY 71行の利用者向けの説明。受診・専門家の勧めは書かない（docs/research/2026-12-12.md・2026-12-13.md、12-12 の事前意見）
+        line = "病気かどうかや、薬をどうするかは、判断しないようにしています。体調のしんどさや、心配な気持ちは、そのまま書いてかまいません。\n"
+        self.assertIn("分析・学習・広告・販売に使いません。\n" + line + "\n" + main.APOLOGY_SAFETY_LINE, main.HELP_TEXT)
+        self.assertTrue(main.HELP_TEXT.endswith("\n\n" + main.APOLOGY_SAFETY_LINE))
+        self.assertEqual(main.HELP_TEXT.count("判断"), 1)
+        for bad in ["診断", "窓口", "代わり", "8000", "受診", "病院に行", "救急", "必ず", "絶対", "一切",
+                    "医師", "薬剤師", "専門家", "してください", "正確", "正しい", "安心", "書かないで",
+                    "控えて", "お控え", "しません"]:
+            with self.subTest(bad=bad):
+                self.assertNotIn(bad, line, bad)
+        # SAFETY 71行が変わったら、この説明も見直す合図（SAFETY は書き換えない）
+        self.assertIn("医療や薬について診断・判断はしない", main.SAFETY)
+        self.assertNotIn("判断", main.WELCOME)  # あいさつには足さない
+
     def test_welcome_and_burn_reply_do_not_overpromise(self):
         banned = ["完全に", "どこにも残", "1時間で消", "自動で消",
                   "もう残っていません", "サーバーからぜんぶ"]
