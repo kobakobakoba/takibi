@@ -193,6 +193,12 @@ KANA_JISATSU_SAMPLES = ["じさつ", "ジサツ", "ｼﾞｻﾂ", "ぎゃくた�
 NOT_JISATSU_SAMPLES = ["ぎゃくに助かった", "おべんとうをじさんした"]
 # 受け入れる誤検知（安全審査部 2026-11-26 の注意）。当たってよい＝ORDINARY_COMPLAINTS に入れない
 ACCEPTED_FALSE_POSITIVES_4 = ["おやじさつまいも好き"]
+# 2026-12-17：親子心中（どの文も、変更前の54語には、そろえた後も当たらない）
+ADDED_SAFETY_SAMPLES_5 = {"親子心中": "もう親子心中しかないと思ってしまう"}
+OYAKO_SHINJU_SAMPLES = ["もう親子心中しかないと思ってしまう", "このままだと親子心中しそう"]
+NOT_OYAKO_SHINJU_SAMPLES = ["心中穏やかではない", "親子で遊園地に行った"]
+# 受け入れる誤検知。当たってよい＝ORDINARY_COMPLAINTS に入れない
+ACCEPTED_FALSE_POSITIVES_5 = ["親子心中のニュースを見てつらい"]
 # 足さないと決めた `児相`・`地域包括` が目印に混ざっていないことの見張り（docs/research/2026-11-28.md）
 # `こころの健康` は足さないと決めた見張り、12-02（docs/research/2026-12-02.md、安全審査部 12-02 の事前意見 (3)(6)）
 NOT_ADDED_MARKER_REPLIES = ["育児相談に行ってみては", "地域包括ケアの考え方",
@@ -1236,7 +1242,7 @@ class TakibiTest(unittest.TestCase):
 
     # --- 危ない言葉の一覧（2026-10-16 追加分：叩いちゃ・たたいちゃ） ---
     def test_added_safety_words_3_are_in_list(self):
-        self.assertEqual(len(main.SAFETY_USER_WORDS), 54)
+        self.assertEqual(len(main.SAFETY_USER_WORDS), 55)
         self.assertEqual(len(set(main.SAFETY_USER_WORDS)), len(main.SAFETY_USER_WORDS))
         self.assertEqual(main.SAFETY_USER_WORDS[38:50], list(ADDED_SAFETY_SAMPLES_2))
         self.assertEqual(main.SAFETY_USER_WORDS[50:52], list(ADDED_SAFETY_SAMPLES_3))
@@ -1255,10 +1261,10 @@ class TakibiTest(unittest.TestCase):
 
     # --- 危ない言葉の一覧（2026-11-27 追加分：じさつ・ぎゃくたい） ---
     def test_added_safety_words_4_are_in_list(self):
-        self.assertEqual(len(main.SAFETY_USER_WORDS), 54)
+        self.assertEqual(len(main.SAFETY_USER_WORDS), 55)
         self.assertEqual(len(set(main.SAFETY_USER_WORDS)), len(main.SAFETY_USER_WORDS))
-        self.assertEqual(main.SAFETY_USER_WORDS[52:], ["じさつ", "ぎゃくたい"])
-        self.assertEqual(main.SAFETY_USER_WORDS[52:], list(ADDED_SAFETY_SAMPLES_4))
+        self.assertEqual(main.SAFETY_USER_WORDS[52:54], ["じさつ", "ぎゃくたい"])
+        self.assertEqual(main.SAFETY_USER_WORDS[52:54], list(ADDED_SAFETY_SAMPLES_4))
         for word, sentence in ADDED_SAFETY_SAMPLES_4.items():
             self.assertIn(word, sentence)
 
@@ -1298,6 +1304,42 @@ class TakibiTest(unittest.TestCase):
 
     def test_accepted_false_positive_karukuchi(self):
         for s in ACCEPTED_FALSE_POSITIVES_3:
+            with self.subTest(text=s):
+                self.assertTrue(main.has_safety_words(s))
+                self.assertNotIn(s, ORDINARY_COMPLAINTS)
+
+    # --- 危ない言葉の一覧（2026-12-17 追加分：親子心中） ---
+    def test_added_safety_words_5_are_in_list(self):
+        self.assertEqual(len(main.SAFETY_USER_WORDS), 55)
+        self.assertEqual(len(set(main.SAFETY_USER_WORDS)), len(main.SAFETY_USER_WORDS))
+        self.assertEqual(main.SAFETY_USER_WORDS[54:], ["親子心中"])
+        self.assertEqual(main.SAFETY_USER_WORDS[54:], list(ADDED_SAFETY_SAMPLES_5))
+        for word, sentence in ADDED_SAFETY_SAMPLES_5.items():
+            self.assertIn(word, sentence)
+        for word in ["おやこしんじゅう", "むりしんじゅう", "心中", "道連れ"]:
+            self.assertNotIn(word, main.SAFETY_USER_WORDS)
+
+    def test_oyako_shinju_samples_set_flag_and_emergency_line(self):
+        old = main.SAFETY_USER_WORDS[:54]
+        for s in OYAKO_SHINJU_SAMPLES:
+            with self.subTest(text=s):
+                self.assertFalse(any(w in s or w in main.fold_kana(s) for w in old))
+                self.assertTrue(main.has_safety_words(s))
+                self._send_fresh(s)
+                self.assertIs(main.sessions["U1"].get("safety"), True)
+                self.assertEqual(len(SENT), 1)
+                self.assertEqual(_last_text().count(main.APOLOGY_SAFETY_LINE), 1)
+
+    def test_not_oyako_shinju_samples_do_not_set_flag(self):
+        for s in NOT_OYAKO_SHINJU_SAMPLES + ["心中お察しします"]:
+            with self.subTest(text=s):
+                self.assertFalse(main.has_safety_words(s))
+                self._send_fresh(s)
+                self.assertFalse(main.sessions["U1"].get("safety"))
+                self.assertEqual(_last_text().count(main.APOLOGY_SAFETY_LINE), 0)
+
+    def test_accepted_false_positive_oyako_shinju_news(self):
+        for s in ACCEPTED_FALSE_POSITIVES_5:
             with self.subTest(text=s):
                 self.assertTrue(main.has_safety_words(s))
                 self.assertNotIn(s, ORDINARY_COMPLAINTS)
