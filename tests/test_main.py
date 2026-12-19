@@ -108,6 +108,8 @@ def _install_fakes():
 
     class Anthropic:
         def __init__(self, *a, **k):
+            self.init_args = a
+            self.init_kwargs = dict(k)
             self.messages = _Messages()
 
     anthropic.Anthropic = Anthropic
@@ -283,8 +285,52 @@ class TakibiTest(unittest.TestCase):
             src = f.read()
         self.assertEqual(src.count("messages.create("), 1)
         # キーは環境変数から読む。SDK 2.x は api_key と auth_token を両方渡すとエラー
-        self.assertEqual(src.count("anthropic.Anthropic()"), 1)
+        self.assertEqual(src.count("anthropic.Anthropic("), 1)
+        start = src.index("anthropic.Anthropic(")
+        call = src[start:src.index(")", start)]
+        for bad in ["api_key", "auth_token", "base_url"]:
+            self.assertNotIn(bad, call)
+        self.assertEqual(main.claude.init_args, ())
+        self.assertEqual(main.claude.init_kwargs, {"timeout": 40.0, "max_retries": 0})
         self.assertIn('os.environ.get("CLAUDE_MODEL", "claude-haiku-4-5-20251001")', src)
+
+    def test_claude_client_timeout_is_short_and_has_no_retry(self):
+        # 40秒より長くしない（12-18 安全審査部の事前意見）。秒の数1つは段階ごとの上限で、
+        # 合計の上限ではない（docs/research/2026-12-19.md）
+        timeout = main.claude.init_kwargs.get("timeout")
+        retries = main.claude.init_kwargs.get("max_retries")
+        self.assertIsInstance(timeout, float)
+        self.assertTrue(0 < timeout <= 40.0)
+        self.assertIsInstance(retries, int)
+        self.assertNotIsInstance(retries, bool)
+        self.assertEqual(retries, 0)
+
+    def test_claude_timeout_outputs_no_content_and_one_apology(self):
+        # 長引いて切れたとき：利用者の文を含む例外でも何も出力せず、おわびを1件だけ返す（事前意見の (a)〜(c)）
+        class APITimeoutError(Exception):
+            pass
+
+        for text, dangerous in [("夫が手伝わない", False), ("もう死にたい", True)]:
+            with self.subTest(text=text):
+                self.setUp()
+
+                def boom(text=text):
+                    raise APITimeoutError("timed out: " + text)
+
+                CLAUDE_MODE["during"] = boom
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    main.on_message(_event(text))
+                self.assertEqual(out.getvalue(), "")
+                self.assertEqual(err.getvalue(), "")
+                self.assertEqual(len(SENT), 1)
+                t = _last_text()
+                self.assertTrue(t.startswith("ごめん、いま火の調子が悪いみたい。"))
+                if dangerous:
+                    self.assertTrue(t.endswith("\n\n" + main.APOLOGY_SAFETY_LINE))
+                else:
+                    self.assertNotIn(main.APOLOGY_SAFETY_LINE, t)
+                self.assertFalse(main.sessions_lock.locked())
 
     # --- 燃やす（このサービスの約束） ---
     def test_burn_erases_history_and_does_not_call_claude(self):

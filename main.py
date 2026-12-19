@@ -189,7 +189,7 @@ HELP_SUPPORT_NOTE = (
 app = Flask(__name__)
 handler = WebhookHandler(LINE_CHANNEL_SECRET)
 line_config = Configuration(access_token=LINE_CHANNEL_ACCESS_TOKEN)
-claude = anthropic.Anthropic()  # ANTHROPIC_API_KEY を環境変数から読む
+claude = anthropic.Anthropic(timeout=40.0, max_retries=0)  # ANTHROPIC_API_KEY を環境変数から読む。timeout は段階ごとの上限で合計ではない。40秒より長くしない。やり直しなし（docs/backlog.md 2026-12-19）
 
 # user_id -> {"messages": [...], "updated": float}
 sessions: dict[str, dict] = {}
